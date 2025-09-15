@@ -1,0 +1,58 @@
+---
+- name: Reboot script
+  hosts: all
+  gather_facts: false
+  vars:
+    playbook_timeout: "{{ playbook_t | default(1800) }}"
+    shutdown_time: "{{ shutdown_t | default(1) }}"
+    pause_interval: "{{ pause_i | default(300) }}"
+    data:
+      rc: 0
+      OUTPUT: []
+      ERROR: []
+  tasks:
+    - name: Print start time
+      ansible.builtin.debug:
+        msg: "Start to execute reboot"
+
+    - name: Run shutdown command with time
+      ansible.builtin.command:
+        cmd: "/sbin/shutdown -r +{{ shutdown_time }}"
+      become: yes
+      register: shtd_var
+
+    - name: Capture standard out and error
+      ansible.builtin.set_fact:
+        data.rc = "{{ shtd_var.rc }}"
+        data.OUTPUT = "{{ shtd_var.stdout_lines }}"
+        data.ERROR = "{{ shtd_var.stderr_lines }}"
+
+    - name: Pause for shutdown time
+      ansible.builtin.pause:
+        seconds: "{{ pause_interval | int }}"
+
+    - name: Wait for SSH to become available
+      tags: chksvr
+      block:
+        - name: Wait for SSH connection
+          ansible.builtin.wait_for_connection:
+            timeout: 300
+          register: ssh_check
+          until: ssh_check is succeeded
+          retries: 6
+
+      rescue:
+#        - name: Set failure fact if SSH wait fails
+#          ansible.builtin.set_fact:
+#            data.rc: 1
+#            data.ERROR: "{{ data.ERROR + ['SSH wait_for_connection failed'] }}"
+
+        - name: Fail play explicitly
+          ansible.builtin.fail:
+            msg: "Reboot failed: SSH did not become available within the timeout period."
+
+    - name: Print completion time
+      ansible.builtin.debug:
+        msg: "Reboot process completed"
+      tags: chksvr
+...
